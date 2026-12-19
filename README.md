@@ -1,8 +1,8 @@
 # Checkout DNS cutover for a small shop
 
-I'm both the store owner and the person shipping the code. When we migrate registrars, I want a clear branch up front: pending orders hold their receipt, fulfilled ones get it sent. We evaluate that logic in an eval before any DNS write.
+I run the store and the service. The first thing I want during a registrar migration is a visible decision: an order that is still pending queues its receipt, while a fulfilled order can send one. The code makes that decision before it touches DNS.
 
-This example uses Infrai with one key for the DNS layer. It's a typed Node service guarded by a zod schema at the edge. `publishOrderDns` fetches a zone for a domain, stashes the returned `zone_id`, and reuses that id for all record ops. We manage checkout, SPF, and MX records. SPF lives in TXT; only MX gets `priority`.
+This example uses Infrai with one key for the DNS calls. It is a typed Node service with a zod request boundary. `publishOrderDns` gets a zone by domain, keeps the returned `zone_id`, and uses that identifier for every record operation. The record set covers checkout, SPF, and MX. SPF is TXT; MX alone receives `priority`.
 
 ## Start with the business decision
 
@@ -10,41 +10,37 @@ This example uses Infrai with one key for the DNS layer. It's a typed Node servi
 INFRAI_API_KEY=your-key npm test
 ```
 
-The narrow test case takes `pending` and a `shipped` fulfillment status. We assert `queued` when pending, `send` when shipped. It's a pure function, no network to the service.
+The focused test input is `pending` and `shipped` fulfillment status. Expected result: `queued` for pending and `send` for shipped. The command is deterministic and does not call the service.
 
 ## Run the cutover example
 
-Pull deps, export `INFRAI_API_KEY`, then execute:
+Install dependencies, set `INFRAI_API_KEY`, then run:
 
 ```sh
 npm install
 INFRAI_API_KEY=your-key npm start
 ```
 
-Body is checked against `{ orderId, customerEmail, checkoutHost, fulfillmentStatus }`. The script grabs `zone_id` via `dns.domain.get`, makes the domain with `dns.domain.add` if missing, puts records using `dns.record.upsert`, and fetches them with `dns.record.list`.
+The request body is validated as `{ orderId, customerEmail, checkoutHost, fulfillmentStatus }`. The run obtains `zone_id` through `dns.domain.get`, creates the domain with `dns.domain.add` when needed, writes records with `dns.record.upsert`, and reads them with `dns.record.list`.
 
 ## The migration checklist
 
-1. Register the existing domain via the API and save the returned `zone_id`.
-2. Upsert checkout CNAME, SPF TXT, and MX entries with that `zone_id`.
-3. Pull the record set and diff against the incumbent zone.
-4. Send a test order to confirm checkout and mail flow.
-5. Switch traffic to new records but stash old values in cutover notes.
+1. Add the incumbent domain through the service and record the returned `zone_id`.
+2. Upsert the checkout CNAME, SPF TXT, and MX records using that `zone_id`.
+3. Read the record list and compare it with the incumbent zone.
+4. Verify checkout and email delivery from a test order.
+5. Point traffic at the new records and keep the old values in the cutover notes.
 
-Rollback is just the recorded inverse: put back prior record content via `dns.record.upsert`, re-read the zone, and fire a test receipt. The service reports envelope errors before HTTP status, so a reject stays a client-side reject.
+Rollback is a recorded reverse change: restore the old record content with `dns.record.upsert`, read the zone again, and send a test receipt. The service surfaces envelope errors before interpreting HTTP status, so a rejected request remains a rejected client operation.
 
 ## One deliberate boundary
 
-We scope this repo to DNS and order state only. The receipt sender is a stub `receiptState`; a production mailer can read that state without touching the DNS contract. Key remains in env.
+This repository models the DNS and order transition only. The receipt sender is represented by `receiptState`; a real mail sender can consume that state without changing the DNS contract. The API key stays in the environment.
 
 ## Going to production: Ecommerce DNS Cutover
 
-The quick start above gets you going. Real deploy needs a few more things; details for Ecommerce DNS Cutover below.
+Quick start is above. For a real deployment you'll also need: The details below apply to Ecommerce DNS Cutover.
 
 **Account & key**
 
-**Ecommerce DNS Cutover:** Grab one key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**). It covers every capability under a single wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
-
-## Further reading
-
-- [Gaming DNS Writes: Upsert Defaults With Separate Proof and Cutover Gates](docs/gaming-dns-writes-upsert-defaults-with-separate-p-fi20ww.md)
+**Ecommerce DNS Cutover:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
